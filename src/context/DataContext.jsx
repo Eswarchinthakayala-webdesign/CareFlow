@@ -8,83 +8,78 @@ export const DataProvider = ({ children }) => {
   // We'll treat 'cases' as the primary source of truth since appointments are nested in cases
   const [data, setData] = useState(initialData);
 
-  // Derived patients state (in a real app, this might be a separate API resource)
+  // Initialize patients from separate list + existing cases (for backward compatibility)
   const [patients, setPatients] = useState(() => {
-      const patientMap = new Map();
-      initialData.cases.forEach(c => {
-          if (!patientMap.has(c.patient_name)) {
-              patientMap.set(c.patient_name, {
-                  id: c.patient_name.toLowerCase().replace(/\s+/g, '-'),
-                  name: c.patient_name,
-                  email: `${c.patient_name.split(' ')[0].toLowerCase()}@example.com`,
-                  phone: '+91 98765 43210',
-                  last_visit: null,
-                  created_at: c.created_at
-              });
-          }
-           // Update last visit based on appointments
-           const patient = patientMap.get(c.patient_name);
-           const latestApt = c.appointments
-            .filter(a => a.status === 'Completed')
-            .sort((a,b) => new Date(b.appointment_date) - new Date(a.appointment_date))[0];
-            
-           if (latestApt) {
-                if (!patient.last_visit || new Date(latestApt.appointment_date) > new Date(patient.last_visit)) {
-                    patient.last_visit = latestApt.appointment_date;
-                }
-           }
-      });
-      return Array.from(patientMap.values());
+    const existingPatients = initialData.patients || [];
+    const patientMap = new Map(existingPatients.map(p => [p.name, p]));
+    
+    // Ensure all cases have a corresponding patient record
+    initialData.cases.forEach(c => {
+        if (!patientMap.has(c.patient_name)) {
+            patientMap.set(c.patient_name, {
+                id: c.patient_name.toLowerCase().replace(/\s+/g, '-'),
+                name: c.patient_name,
+                email: `${c.patient_name.split(' ')[0].toLowerCase()}@example.com`,
+                phone: '+91 98765 43210',
+                gender: 'Male', // Default
+                age: 30, // Default
+                created_at: c.created_at
+            });
+        }
+    });
+    return Array.from(patientMap.values());
   });
 
   const addPatient = (patientData) => {
-      // 1. Add to Patients List
-      const newPatientId = patientData.name.toLowerCase().replace(/\s+/g, '-');
-      const newPatient = {
-          id: newPatientId,
-          name: patientData.name,
-          email: patientData.email,
-          phone: patientData.phone,
-          created_at: new Date().toISOString(),
-          last_visit: patientData.appointment_date // Set initial visit
+      setPatients(prev => [...prev, {
+          ...patientData,
+          id: patientData.name.toLowerCase().replace(/\s+/g, '-'),
+          created_at: new Date().toISOString()
+      }]);
+  };
+
+  const createCaseWithAppointment = (patient, appointmentData) => {
+      const newCaseId = `case-${Date.now()}`;
+      const stages = data.case_types[appointmentData.case_type] || [appointmentData.stage];
+      const standardCost = data.prices?.[appointmentData.case_type] || 0;
+      
+      // Create single initial appointment
+      const initialAppointment = {
+          id: `apt-${Date.now()}`,
+          stage: appointmentData.stage || stages[0],
+          appointment_date: appointmentData.appointment_date,
+          start_time: appointmentData.start_time,
+          end_time: appointmentData.end_time || '10:30',
+          status: 'Scheduled',
+          cost: parseInt(appointmentData.amount || 0),
+          payment_status: 'Unpaid',
+          notes: appointmentData.remarks || ''
       };
-      setPatients(prev => [...prev, newPatient]);
 
-      // 2. Create Initial Case and Appointment
-      if (patientData.case_type) {
-          const newCase = {
-              id: `case-${Date.now()}`,
-              case_code: `${patientData.case_type}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-              patient_name: patientData.name,
-              case_type: patientData.case_type,
-              current_stage: patientData.current_stage || 'Diagnosis',
-              doctor_id: 'c1a9d8b2-7b1f-4a3a-9c45-9f8c1e123456', // Mock doctor ID
-              created_at: new Date().toISOString(),
-              status: 'In Progress',
-              financials: {
-                  total_estimate: 0, // Placeholder
-                  currency: 'INR',
-                  payment_plan: 'Stage-wise',
-                  invoices: []
-              },
-              appointments: [
-                  {
-                      id: `apt-${Date.now()}`,
-                      stage: patientData.current_stage || 'Diagnosis',
-                      appointment_date: patientData.appointment_date,
-                      start_time: patientData.start_time,
-                      end_time: patientData.end_time || '10:00 AM', // Default or calc
-                      status: patientData.status || 'Scheduled',
-                      notes: 'Initial appointment'
-                  }
-              ]
-          };
+      const newCase = {
+          id: newCaseId,
+          case_code: `${appointmentData.case_type}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+          patient_name: patient.name,
+          case_type: appointmentData.case_type,
+          current_stage: initialAppointment.stage,
+          doctor_id: 'c1a9d8b2-7b1f-4a3a-9c45-9f8c1e123456',
+          created_at: new Date().toISOString(),
+          status: 'In Progress',
+          financials: { 
+              total_estimate: standardCost > 0 ? standardCost : parseInt(appointmentData.amount || 0), 
+              currency: 'INR', 
+              payment_plan: 'Stage-wise', 
+              invoices: [] 
+          },
+          appointments: [initialAppointment]
+      };
 
-          setData(prev => ({
-              ...prev,
-              cases: [...prev.cases, newCase]
-          }));
-      }
+      setData(prev => ({
+          ...prev,
+          cases: [...prev.cases, newCase]
+      }));
+      
+      return newCase;
   };
 
   // Helper to update a specific appointment status across the nested structure
@@ -114,12 +109,51 @@ export const DataProvider = ({ children }) => {
       const updatedCases = prevData.cases.map(c => {
         const aptIndex = c.appointments.findIndex(a => a.id === appointmentId);
         if (aptIndex !== -1) {
+             const oldAppointment = c.appointments[aptIndex];
              const updatedAppointments = [...c.appointments];
+             
              updatedAppointments[aptIndex] = {
-                 ...updatedAppointments[aptIndex],
+                 ...oldAppointment,
                  ...updatedFields
              };
-             return { ...c, appointments: updatedAppointments };
+             
+             let updatedFinancials = { ...c.financials };
+
+             // 1. Update Total Estimate if cost changed
+             if (updatedFields.cost !== undefined) {
+                 const oldCost = parseFloat(oldAppointment.cost || 0);
+                 const newCost = parseFloat(updatedFields.cost || 0);
+                 const diff = newCost - oldCost;
+                 updatedFinancials.total_estimate = (updatedFinancials.total_estimate || 0) + diff;
+             }
+             
+             // 2. Sync with Financials if payment is marked as Paid
+             if (updatedFields.payment_status === 'Paid') {
+                 // Ensure cost is defined (use new or old)
+                 const costToPay = updatedFields.cost !== undefined ? parseFloat(updatedFields.cost) : parseFloat(oldAppointment.cost || 0);
+                 
+                 if (costToPay > 0) {
+                     const alreadyPaid = c.financials.invoices.some(inv => inv.id === `inv-${appointmentId}`);
+                     if (!alreadyPaid) {
+                         updatedFinancials.invoices = [
+                             ...c.financials.invoices,
+                             {
+                                 id: `inv-${appointmentId}`,
+                                 amount: costToPay,
+                                 status: 'paid',
+                                 date: new Date().toISOString()
+                             }
+                         ];
+                     } else {
+                         // Update existing invoice if cost changed
+                         updatedFinancials.invoices = updatedFinancials.invoices.map(inv => 
+                            inv.id === `inv-${appointmentId}` ? { ...inv, amount: costToPay } : inv
+                         );
+                     }
+                 }
+             }
+
+             return { ...c, appointments: updatedAppointments, financials: updatedFinancials };
         }
         return c;
       });
@@ -130,10 +164,28 @@ export const DataProvider = ({ children }) => {
   const addAppointment = (caseId, newAppointment) => {
       setData(prevData => {
           const updatedCases = prevData.cases.map(c => {
-              if (c.id === caseId || c.case_code === caseId) { // Allow matching by ID or Code
+              if (c.id === caseId || c.case_code === caseId) { 
+                  const cost = parseInt(newAppointment.amount || 0);
+                  const addedAppointment = {
+                      id: `apt-${Date.now()}`,
+                      stage: newAppointment.stage,
+                      appointment_date: newAppointment.appointment_date,
+                      start_time: newAppointment.start_time,
+                      end_time: newAppointment.end_time || '10:00',
+                      status: newAppointment.status || 'Scheduled',
+                      cost: cost,
+                      payment_status: 'Unpaid',
+                      notes: newAppointment.remarks || ''
+                  };
+
                   return {
                       ...c,
-                      appointments: [...c.appointments, { ...newAppointment, id: `apt-${Date.now()}` }]
+                      current_stage: newAppointment.stage, // Update Case Stage
+                      financials: {
+                          ...c.financials,
+                          total_estimate: (c.financials?.total_estimate || 0) + cost
+                      },
+                      appointments: [...c.appointments, addedAppointment]
                   };
               }
               return c;
@@ -143,7 +195,7 @@ export const DataProvider = ({ children }) => {
   };
 
   return (
-    <DataContext.Provider value={{ data, patients, addPatient, updateAppointmentStatus, updateAppointmentDetails, addAppointment }}>
+    <DataContext.Provider value={{ data, patients, addPatient, createCaseWithAppointment, updateAppointmentStatus, updateAppointmentDetails, addAppointment }}>
       {children}
     </DataContext.Provider>
   );

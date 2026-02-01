@@ -436,24 +436,84 @@ const AppointmentDetailsPage = () => {
                                    <Activity size={12} /> Procedure / Stage
                                </label>
                                {isEditing ? (
-                                   <select 
-                                     value={editedAppointment.stage}
-                                     onChange={(e) => setEditedAppointment({...editedAppointment, stage: e.target.value})}
-                                     className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                   >
-                                       {caseStages.map(stage => (
-                                           <option key={stage} value={stage}>{stage}</option>
-                                       ))}
-                                   </select>
+                                   <div className="flex flex-col gap-1">
+                                       <select 
+                                         value={editedAppointment.stage}
+                                         onChange={(e) => setEditedAppointment({...editedAppointment, stage: e.target.value})}
+                                         className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                       >
+                                           {data.case_types?.[caseDetails.case_type]?.map(stage => (
+                                               <option key={stage} value={stage}>{stage}</option>
+                                           ))}
+                                       </select>
+                                   </div>
                                ) : (
                                    <div className="flex items-center gap-3">
                                        <span className="text-xl font-medium text-slate-900">{editedAppointment.stage}</span>
-                                       <span className="px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                           STEP {caseStages.indexOf(editedAppointment.stage) + 1} / {caseStages.length}
+                                       <span className="text-sm px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold border border-slate-200">
+                                            {caseDetails.case_type} Case
                                        </span>
                                    </div>
                                )}
                            </div>
+
+                             {/* Financial Details Section */}
+                            <div className="md:col-span-2 pt-6 mt-6 border-t border-slate-100">
+                                <h4 className="font-bold text-slate-700 text-sm mb-4">Financial Details</h4>
+                                <div className="grid md:grid-cols-2 gap-y-8 gap-x-12">
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                                            Cost (₹)
+                                        </label>
+                                        {isEditing ? (
+                                             <input 
+                                              type="number" 
+                                              value={editedAppointment.cost || 0}
+                                              onChange={(e) => setEditedAppointment({...editedAppointment, cost: e.target.value})}
+                                              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-medium"
+                                              placeholder="0.00"
+                                            />
+                                        ) : (
+                                            <p className="text-xl font-medium text-slate-900">
+                                                ₹{parseInt(editedAppointment.cost || 0).toLocaleString()}
+                                            </p>
+                                        )}
+                                    </div>
+                                    
+                                     <div className="space-y-2">
+                                        <label className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                                            Payment Status
+                                        </label>
+                                        {isEditing ? (
+                                            <select 
+                                              value={editedAppointment.payment_status || 'Unpaid'}
+                                              onChange={(e) => setEditedAppointment({...editedAppointment, payment_status: e.target.value})}
+                                              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-medium"
+                                            >
+                                                <option value="Unpaid">Unpaid</option>
+                                                <option value="Pending">Pending</option>
+                                                <option value="Paid">Paid</option>
+                                            </select>
+                                        ) : (
+                                            <div>
+                                                 <span className={`px-3 py-1.5 rounded-lg text-sm font-bold uppercase inline-flex items-center gap-2 ${
+                                                    (editedAppointment.payment_status || 'Unpaid').toLowerCase() === 'paid' ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' :
+                                                    (editedAppointment.payment_status || 'Unpaid').toLowerCase() === 'pending' ? 'bg-amber-100 text-amber-700 border border-amber-200' :
+                                                    'bg-red-100 text-red-700 border border-red-200'
+                                                 }`}>
+                                                     <span className={`w-2 h-2 rounded-full ${
+                                                         (editedAppointment.payment_status || 'Unpaid').toLowerCase() === 'paid' ? 'bg-emerald-500' :
+                                                         (editedAppointment.payment_status || 'Unpaid').toLowerCase() === 'pending' ? 'bg-amber-500' :
+                                                         'bg-red-500'
+                                                     }`}></span>
+                                                     {editedAppointment.payment_status || 'Unpaid'}
+                                                 </span>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
 
                            <div className="space-y-2 md:col-span-2">
                                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">

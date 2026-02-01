@@ -33,11 +33,8 @@ const PatientsPage = () => {
       name: '',
       email: '',
       phone: '',
-      case_type: '',
-      current_stage: '',
-      appointment_date: '',
-      start_time: '',
-      status: 'Scheduled'
+      gender: '',
+      age: ''
   });
 
   // Merge patients list with case statistics
@@ -64,7 +61,7 @@ const PatientsPage = () => {
       addPatient(newPatient);
       toast.success("Patient added successfully");
       setIsAddOpen(false);
-      setNewPatient({ name: '', email: '', phone: '', gender: '', blood_group: '' });
+      setNewPatient({ name: '', email: '', phone: '', gender: '', age: '' });
   };
 
   return (
@@ -215,72 +212,29 @@ const PatientsPage = () => {
                            </div>
                        </div>
                        
-                       <div className="space-y-4 pt-4 border-t border-slate-100">
-                           <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                               <FileText size={16} className="text-blue-500" /> Case Details
-                           </h4>
-                           <div className="grid grid-cols-2 gap-4">
-                               <div className="space-y-2">
-                                    <label className="text-xs font-bold text-slate-700">Case Type</label>
-                                    <Select 
-                                        value={newPatient.case_type} 
-                                        onValueChange={(val) => setNewPatient(prev => ({ ...prev, case_type: val, current_stage: '' }))}
-                                    >
-                                        <SelectTrigger className="bg-slate-50 border-slate-200">
-                                            <SelectValue placeholder="Select Type" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {data.case_types && Object.keys(data.case_types).map(type => (
-                                                <SelectItem key={type} value={type}>{type}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                               </div>
-                               <div className="space-y-2">
-                                    <label className="text-xs font-bold text-slate-700">Current Stage</label>
-                                    <Select 
-                                        value={newPatient.current_stage} 
-                                        onValueChange={(val) => setNewPatient(prev => ({ ...prev, current_stage: val }))}
-                                        disabled={!newPatient.case_type}
-                                    >
-                                        <SelectTrigger className="bg-slate-50 border-slate-200">
-                                            <SelectValue placeholder="Select Stage" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {newPatient.case_type && data.case_types[newPatient.case_type]?.map(stage => (
-                                                <SelectItem key={stage} value={stage}>{stage}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                               </div>
+                       <div className="grid grid-cols-2 gap-4">
+                           <div className="space-y-2">
+                                <label className="text-sm font-bold text-slate-700">Gender</label>
+                                <select
+                                  value={newPatient.gender}
+                                  onChange={(e) => setNewPatient({...newPatient, gender: e.target.value})}
+                                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                >
+                                    <option value="">Select Gender</option>
+                                    <option value="Male">Male</option>
+                                    <option value="Female">Female</option>
+                                    <option value="Other">Other</option>
+                                </select>
                            </div>
-                       </div>
-
-                       <div className="space-y-4 pt-4 border-t border-slate-100">
-                           <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                               <Calendar size={16} className="text-blue-500" /> First Appointment
-                           </h4>
-                           <div className="grid grid-cols-2 gap-4">
-                               <div className="space-y-2">
-                                    <label className="text-xs font-bold text-slate-700">Date</label>
-                                    <input 
-                                      type="date"
-                                      value={newPatient.appointment_date}
-                                      onChange={(e) => setNewPatient({...newPatient, appointment_date: e.target.value})}
-                                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                    />
-                               </div>
-                               <div className="space-y-2">
-                                    <label className="text-xs font-bold text-slate-700">Time</label>
-                                    <div className="flex gap-2">
-                                        <input 
-                                          type="time"
-                                          value={newPatient.start_time}
-                                          onChange={(e) => setNewPatient({...newPatient, start_time: e.target.value})}
-                                          className="w-full p-2 bg-slate-50 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                        />
-                                    </div>
-                               </div>
+                           <div className="space-y-2">
+                                <label className="text-sm font-bold text-slate-700">Age</label>
+                                <input 
+                                  type="number" 
+                                  value={newPatient.age}
+                                  onChange={(e) => setNewPatient({...newPatient, age: e.target.value})}
+                                  placeholder="e.g. 30"
+                                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                />
                            </div>
                        </div>
 

@@ -203,6 +203,7 @@ const AppointmentsPage = () => {
                         <th className="px-6 py-4">Patient</th>
                         <th className="px-6 py-4">Case Details</th>
                         <th className="px-6 py-4">Status</th>
+                        <th className="px-6 py-4">Payment</th>
                         <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
                 </thead>
@@ -245,6 +246,18 @@ const AppointmentsPage = () => {
                                 <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${getStatusColor(apt.status)}`}>
                                     {apt.status}
                                 </span>
+                            </td>
+                             <td className="px-6 py-4">
+                                <div className="flex flex-col gap-1 items-start">
+                                     <span className="text-xs font-bold text-slate-700">₹{parseInt(apt.cost || 0).toLocaleString()}</span>
+                                     <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
+                                         (apt.payment_status || 'Unpaid').toLowerCase() === 'paid' ? 'bg-emerald-50 text-emerald-600' :
+                                         (apt.payment_status || 'Unpaid').toLowerCase() === 'pending' ? 'bg-amber-50 text-amber-600' :
+                                         'bg-red-50 text-red-600'
+                                     }`}>
+                                         {apt.payment_status || 'Unpaid'}
+                                     </span>
+                                </div>
                             </td>
                             <td className="px-6 py-4 text-right">
                                 <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">

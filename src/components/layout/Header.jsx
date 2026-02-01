@@ -13,6 +13,7 @@ import {
   LogOut
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import Logo from '../common/Logo';
 
 const Header = () => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -20,10 +21,9 @@ const Header = () => {
 
     const navigation = [
         { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-        { name: 'Appointments', href: '/appointments', icon: Calendar },
         { name: 'Patients', href: '/patients', icon: Users },
+        { name: 'Appointments', href: '/appointments', icon: Calendar },    
         { name: 'Treatments', href: '/treatments', icon: Stethoscope },
-        { name: 'Messages', href: '/messages', icon: MessageSquare },
         { name: 'Settings', href: '/settings', icon: Settings },
     ];
 
@@ -37,13 +37,8 @@ const Header = () => {
                 <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8">
                     <div className="flex justify-between items-center h-16">
                         {/* Logo */}
-                        <Link to="/dashboard" className="flex items-center gap-2 group">
-                            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-500 to-teal-400 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform duration-200">
-                                <Activity size={20} />
-                            </div>
-                            <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-teal-500">
-                                CareFlow
-                            </span>
+                        <Link to="/dashboard">
+                           <Logo />
                         </Link>
 
                         {/* Desktop Navigation */}
@@ -95,14 +90,6 @@ const Header = () => {
                             onClick={e => e.stopPropagation()}
                         >
                             <div className="grid grid-cols-2 gap-3">
-                                <Link 
-                                    to="/messages" 
-                                    onClick={() => setIsMenuOpen(false)}
-                                    className="flex flex-col items-center justify-center p-4 rounded-xl bg-slate-50 hover:bg-blue-50 transition-colors"
-                                >
-                                    <MessageSquare size={24} className="text-slate-600 mb-2" />
-                                    <span className="text-xs font-semibold text-slate-700">Messages</span>
-                                </Link>
                                 <Link 
                                     to="/settings" 
                                     onClick={() => setIsMenuOpen(false)}

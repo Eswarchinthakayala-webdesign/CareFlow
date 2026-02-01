@@ -12,7 +12,6 @@ import AppointmentDetailsPage from './pages/appointments/AppointmentDetailsPage'
 import PatientsPage from './pages/patients/PatientsPage'
 import PatientProfilePage from './pages/patients/PatientProfilePage'
 import TreatmentsPage from './pages/treatments/TreatmentsPage'
-import MessagesPage from './pages/messages/MessagesPage'
 import SettingsPage from './pages/settings/SettingsPage'
 import { DataProvider } from './context/DataContext'
 
@@ -58,10 +57,6 @@ const router=createBrowserRouter([
       {
          path:"/treatments",
          element:<TreatmentsPage/>
-      },
-      {
-         path:"/messages",
-         element:<MessagesPage/>
       },
       {
          path:"/settings",

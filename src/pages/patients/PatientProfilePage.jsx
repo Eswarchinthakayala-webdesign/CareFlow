@@ -13,16 +13,48 @@ import {
   CheckCircle,
   Activity,
   Edit,
-  MoreVertical
+  MoreVertical,
+  TrendingUp,
+  Wallet,
+  Check
 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  Cell
+} from 'recharts';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
 
 const PatientProfilePage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { patients, data } = useData();
+    const { patients, data, createCaseWithAppointment, addAppointment } = useData();
     const [activeTab, setActiveTab] = useState('overview');
     const [expandedCase, setExpandedCase] = useState(null);
+    const [isCreateOpen, setIsCreateOpen] = useState(false);
+    const [newAppointment, setNewAppointment] = useState({
+        case_type: '',
+        stage: '',
+        appointment_date: '',
+        start_time: '',
+        end_time: '',
+        amount: '',
+        status: 'Scheduled',
+        remarks: '',
+        isAutoSchedule: true
+    });
 
     const patient = useMemo(() => patients.find(p => p.id === id), [patients, id]);
     
@@ -55,17 +87,84 @@ const PatientProfilePage = () => {
         );
     }
 
-    const stats = {
-        totalSpent: patientCases.reduce((sum, c) => sum + (c.financials?.total_estimate || 0), 0),
-        completedCases: patientCases.filter(c => c.status === 'Completed').length,
-        activeCases: patientCases.filter(c => c.status === 'In Progress').length,
-        upcomingAppointments: appointments.filter(a => a.status === 'Scheduled').length
+    const handleCreateSubmit = (e) => {
+        e.preventDefault();
+        if(!newAppointment.case_type || !newAppointment.appointment_date) {
+            toast.error("Please fill all required fields");
+            return;
+        }
+
+        // Create new auto-scheduled case
+        createCaseWithAppointment(patient, newAppointment);
+        toast.success("New Treatment Plan Created & Scheduled!");
+
+        setIsCreateOpen(false);
+        // Reset form
+        setNewAppointment({
+            case_type: '',
+            stage: '',
+            appointment_date: '',
+            start_time: '',
+            end_time: '',
+            status: 'Scheduled',
+            remarks: ''
+        });
     };
+
+    const stats = useMemo(() => {
+        const totalEstimate = patientCases.reduce((sum, c) => sum + (c.financials?.total_estimate || 0), 0);
+        
+        // Calculate paid amount from invoices
+        const totalPaid = patientCases.reduce((sum, c) => {
+            const casePaid = c.financials?.invoices?.reduce((invSum, inv) => {
+                return inv.status === 'paid' ? invSum + inv.amount : invSum;
+            }, 0) || 0;
+            return sum + casePaid;
+        }, 0);
+
+        const totalDue = Math.max(0, totalEstimate - totalPaid);
+
+        // Appointment Logic
+        const now = new Date();
+        const futureApts = appointments.filter(a => new Date(a.appointment_date) >= now && a.status !== 'Completed').sort((a,b) => new Date(a.appointment_date) - new Date(b.appointment_date));
+        const pastApts = appointments.filter(a => new Date(a.appointment_date) < now || a.status === 'Completed').sort((a,b) => new Date(b.appointment_date) - new Date(a.appointment_date));
+
+        return {
+            totalSpent: totalEstimate,
+            totalPaid,
+            totalDue,
+            completedCases: patientCases.filter(c => c.status === 'Completed').length,
+            activeCases: patientCases.filter(c => c.status === 'In Progress').length,
+            nextAppointment: futureApts.length > 0 ? futureApts[0] : null,
+            lastAppointment: pastApts.length > 0 ? pastApts[0] : null,
+            upcomingCount: futureApts.length
+        };
+    }, [patientCases, appointments]);
+
+    // Financial Chart Data (By Case)
+    const financialData = useMemo(() => {
+        return patientCases.map(c => {
+             const paid = c.financials?.invoices?.filter(i => i.status === 'paid').reduce((s, i) => s + i.amount, 0) || 0;
+             return {
+                 name: c.case_code,
+                 paid: paid,
+                 due: (c.financials?.total_estimate || 0) - paid,
+                 total: c.financials?.total_estimate || 0
+             };
+        });
+    }, [patientCases]);
 
     // Helper for timeline rendering
     const renderCaseTimeline = (caseItem) => {
         const stages = data.case_types[caseItem.case_type] || [];
         const currentStageIndex = stages.indexOf(caseItem.current_stage);
+        
+        // Find the furthest stage that has been completed to infer progress
+        const completedIndices = caseItem.appointments
+            .filter(a => a.status === 'Completed')
+            .map(a => stages.indexOf(a.stage))
+            .filter(i => i !== -1);
+        const maxCompletedIndex = Math.max(-1, ...completedIndices);
 
         return (
             <div className="mt-6 pt-6 border-t border-slate-100 animate-in slide-in-from-top-2 duration-300">
@@ -75,41 +174,87 @@ const PatientProfilePage = () => {
                 </h4>
                 <div className="space-y-0 relative">
                     {/* Vertical Line */}
-                    <div className="absolute left-[11px] top-2 bottom-4 w-0.5 bg-slate-100 z-0"></div>
+                    <div className="absolute left-[11px] top-3 bottom-6 w-0.5 bg-slate-200 z-0 rounded-full"></div>
                     
                     {stages.map((stage, index) => {
-                        let status = 'pending';
-                        if (index < currentStageIndex) status = 'completed';
-                        if (index === currentStageIndex) status = 'current';
+                        // Find ALL appointments for this stage to get the latest interaction
+                        const stageAppointments = caseItem.appointments.filter(a => a.stage === stage);
+                        const latestApt = stageAppointments.length > 0 
+                            ? stageAppointments.sort((a,b) => new Date(b.appointment_date) - new Date(a.appointment_date))[0] 
+                            : null;
+
+                        // Determine visual status
+                        const isCurrent = index === currentStageIndex;
+                        const hasCompletedApt = latestApt && latestApt.status === 'Completed';
                         
-                        // Find appointment for this stage if exists
-                        const stageApt = caseItem.appointments.find(a => a.stage === stage);
+                        // Smart Completion Logic: 
+                        // It is done if: 
+                        // 1. It is visually "past" the current active stage
+                        // 2. OR it has an explicit completed record
+                        // 3. OR it is "upstream" of a completed stage (Waterfall rule: if Step 5 is done, Steps 1-4 must be done)
+                        const isDone = (index < currentStageIndex) || hasCompletedApt || (index < maxCompletedIndex);
+                        
+                        let statusConfig = {
+                            container: 'bg-white border-slate-300 text-slate-300',
+                            icon: null
+                        };
+
+                        if (isCurrent) {
+                            statusConfig = {
+                                container: 'bg-white border-blue-600 text-blue-600 ring-4 ring-blue-50 scale-110 shadow-md',
+                                icon: <div className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></div>
+                            };
+                        } else if (isDone) {
+                            statusConfig = {
+                                container: 'bg-emerald-500 border-emerald-500 text-white shadow-sm',
+                                icon: <Check size={14} strokeWidth={3} />
+                            };
+                        } else if (latestApt) {
+                            // Scheduled/Future
+                            statusConfig = {
+                                container: 'bg-white border-blue-400 text-blue-400 border-dashed',
+                                icon: <div className="w-1.5 h-1.5 rounded-full bg-blue-400"></div>
+                            };
+                        }
 
                         return (
-                            <div key={stage} className="relative pl-10 pb-6 last:pb-0 z-10 group">
+                            <div key={stage} className="relative pl-10 pb-8 last:pb-0 z-10 group">
                                 <div className={`
-                                    absolute left-0 top-1 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all bg-white
-                                    ${status === 'completed' ? 'border-emerald-500 text-emerald-500' : 
-                                      status === 'current' ? 'border-blue-600 text-blue-600 scale-110 shadow-md ring-4 ring-blue-50' : 
-                                      'border-slate-300 text-slate-300'}
+                                    absolute left-0 top-1 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all
+                                    ${statusConfig.container}
                                 `}>
-                                    {status === 'completed' && <CheckCircle size={12} fill="currentColor" className="text-white" />}
-                                    {status === 'current' && <div className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></div>}
+                                    {statusConfig.icon}
                                 </div>
                                 
-                                <div className="flex justify-between items-start">
-                                    <div>
-                                        <p className={`text-sm font-bold ${status === 'current' ? 'text-slate-900' : 'text-slate-600'}`}>
+                                <div className="flex justify-between items-start -mt-0.5">
+                                    <div 
+                                      className="cursor-pointer hover:opacity-80 transition-opacity"
+                                      onClick={(e) => {
+                                          if(latestApt) {
+                                              e.stopPropagation();
+                                              navigate(`/appointments/${latestApt.id}`);
+                                          }
+                                      }}
+                                    >
+                                        <p className={`text-sm font-bold transition-colors ${isCurrent ? 'text-slate-900' : isDone ? 'text-slate-800' : 'text-slate-400'}`}>
                                             {stage}
                                         </p>
-                                        {stageApt && (
-                                            <p className="text-xs text-slate-500 mt-0.5">
-                                                {new Date(stageApt.appointment_date).toLocaleDateString()}
-                                            </p>
+                                        {latestApt && (
+                                            <div className="flex items-center gap-2 mt-1">
+                                                <p className="text-xs text-slate-500 font-medium flex items-center gap-1">
+                                                    <Calendar size={10} />
+                                                    {new Date(latestApt.appointment_date).toLocaleDateString()}
+                                                </p>
+                                                {latestApt.status !== 'Completed' && latestApt.status !== 'Cancelled' && (
+                                                    <span className="text-[10px] px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded font-bold uppercase">
+                                                        Upcoming
+                                                    </span>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
-                                    {status === 'current' && (
-                                        <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold uppercase rounded-full">
+                                    {isCurrent && (
+                                        <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold uppercase rounded-full shadow-sm">
                                             Current
                                         </span>
                                     )}
@@ -122,21 +267,160 @@ const PatientProfilePage = () => {
         );
     };
 
+    // Modal
+    const renderCreateModal = () => (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+               <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                   <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                       <h3 className="font-bold text-slate-800 text-lg">New Treatment Plan</h3>
+                       <button onClick={() => setIsCreateOpen(false)} className="p-1 text-slate-400 hover:text-slate-600 rounded-full">
+                           <Edit size={18} className="rotate-45" /> {/* Using rotate-45 Edit as generic close or use X */}
+                       </button>
+                   </div>
+                   
+                   <form onSubmit={handleCreateSubmit} className="p-6 space-y-4">
+                       <div className="space-y-2">
+                           <label className="text-xs font-bold text-slate-700">Patient</label>
+                           <input type="text" value={patient.name} disabled className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-lg text-slate-500 font-medium" />
+                       </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <label className="text-xs font-bold text-slate-700">Case Type</label>
+                                <Select 
+                                    value={newAppointment.case_type} 
+                                    onValueChange={(val) => setNewAppointment(prev => ({ ...prev, case_type: val }))}
+                                >
+                                    <SelectTrigger className="bg-white border-slate-200">
+                                        <SelectValue placeholder="Select Treatment" />
+                                    </SelectTrigger>
+                                    <SelectContent className="z-[70]">
+                                        {data.case_types && Object.keys(data.case_types).map(type => (
+                                            <SelectItem key={type} value={type}>{type}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <label className="text-xs font-bold text-slate-700">Stage</label>
+                                <Select 
+                                    value={newAppointment.stage} 
+                                    onValueChange={(val) => setNewAppointment(prev => ({ ...prev, stage: val }))}
+                                    disabled={!newAppointment.case_type}
+                                >
+                                    <SelectTrigger className="bg-white border-slate-200">
+                                        <SelectValue placeholder="Select Stage" />
+                                    </SelectTrigger>
+                                    <SelectContent className="z-[70]">
+                                        {newAppointment.case_type && data.case_types[newAppointment.case_type]?.map(stage => (
+                                            <SelectItem key={stage} value={stage}>{stage}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                       <div className="grid grid-cols-2 gap-4">
+                           <div className="space-y-2">
+                                <label className="text-xs font-bold text-slate-700">Start Date</label>
+                                <input 
+                                  type="date"
+                                  value={newAppointment.appointment_date}
+                                  onChange={(e) => setNewAppointment({...newAppointment, appointment_date: e.target.value})}
+                                  className="w-full p-2 bg-white border border-slate-200 rounded-lg text-sm"
+                                />
+                           </div>
+                           <div className="space-y-2">
+                                <label className="text-xs font-bold text-slate-700">Time</label>
+                                <div className="flex gap-2">
+                                    <input 
+                                      type="time"
+                                      value={newAppointment.start_time}
+                                      onChange={(e) => setNewAppointment({...newAppointment, start_time: e.target.value})}
+                                      className="w-full p-2 bg-white border border-slate-200 rounded-lg text-sm"
+                                    />
+                                    <input 
+                                      type="time"
+                                      value={newAppointment.end_time}
+                                      onChange={(e) => setNewAppointment({...newAppointment, end_time: e.target.value})}
+                                      className="w-full p-2 bg-white border border-slate-200 rounded-lg text-sm"
+                                    />
+                                </div>
+                           </div>
+                       </div>
+                       
+                         <div className="space-y-2">
+                              <label className="text-xs font-bold text-slate-700">
+                                  Appointment Cost (₹)
+                              </label>
+                              <input 
+                                type="number"
+                                value={newAppointment.amount}
+                                onChange={(e) => setNewAppointment({...newAppointment, amount: e.target.value})}
+                                placeholder="0.00"
+                                className="w-full p-2 bg-white border border-slate-200 rounded-lg text-sm"
+                              />
+                               {newAppointment.case_type && (
+                                   <p className="text-[10px] text-slate-500 font-medium">
+                                       Standard Case Total: <span className="text-blue-600">₹{(data.prices?.[newAppointment.case_type] || 0).toLocaleString()}</span>
+                                   </p>
+                               )}
+                         </div>
+
+                        <div className="space-y-2">
+                            <label className="text-xs font-bold text-slate-700">Remarks</label>
+                            <textarea 
+                              rows={2}
+                              value={newAppointment.remarks}
+                              onChange={(e) => setNewAppointment({...newAppointment, remarks: e.target.value})}
+                              className="w-full p-2 bg-white border border-slate-200 rounded-lg text-sm"
+                              placeholder="Add notes..."
+                            />
+                        </div>
+
+                       <div className="pt-4 flex justify-end gap-3">
+                           <button 
+                             type="button"
+                             onClick={() => setIsCreateOpen(false)}
+                             className="px-4 py-2 text-slate-600 font-medium hover:bg-slate-100 rounded-lg"
+                           >
+                               Cancel
+                           </button>
+                           <button 
+                             type="submit"
+                             className="px-6 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 shadow-lg"
+                           >
+                               Create Appointment
+                           </button>
+                       </div>
+                   </form>
+               </div>
+          </div>
+    );
+
     return (
         <div className="min-h-screen bg-slate-50 font-sans text-slate-900 pb-20">
             {/* Header / Navbar */}
             <div className="bg-white border-b border-slate-200 px-6 py-4 sticky top-16 z-20">
-                <div className="max-w-7xl mx-auto flex items-center gap-4">
-                    <button 
-                        onClick={() => navigate('/patients')}
-                        className="p-2 rounded-full hover:bg-slate-100 text-slate-500 transition-colors"
-                    >
-                        <ChevronLeft size={20} />
-                    </button>
-                    <div>
-                        <h1 className="text-xl font-bold text-slate-900">Patient Profile</h1>
-                        <p className="text-xs text-slate-500">View details and history</p>
+                <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                        <button 
+                            onClick={() => navigate('/patients')}
+                            className="p-2 rounded-full hover:bg-slate-100 text-slate-500 transition-colors"
+                        >
+                            <ChevronLeft size={20} />
+                        </button>
+                        <div>
+                            <h1 className="text-xl font-bold text-slate-900">Patient Profile</h1>
+                            <p className="text-xs text-slate-500">View details and history</p>
+                        </div>
                     </div>
+                    <button 
+                        onClick={() => setIsCreateOpen(true)}
+                        className="px-4 py-2 bg-blue-600 text-white text-sm font-bold rounded-lg hover:bg-blue-700 transition-colors shadow-lg shadow-blue-500/20 flex items-center gap-2"
+                    >
+                        <Plus size={16} /> New Appointment
+                    </button>
                 </div>
             </div>
 
@@ -230,57 +514,102 @@ const PatientProfilePage = () => {
                             <div className="space-y-8">
                                 {/* Analytics Section */}
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                                    <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-                                        <h3 className="font-bold text-slate-800 mb-6 flex items-center justify-between">
-                                            <span>Financial Overview</span>
-                                            <span className="text-xs font-normal text-slate-500 bg-slate-100 px-2 py-1 rounded-full">Last 12 Months</span>
-                                        </h3>
-                                        {/* CSS Bar Chart Simulation */}
-                                        <div className="flex items-end justify-between h-40 gap-2">
-                                            {[40, 70, 30, 85, 50, 65, 90, 45, 60, 35, 75, 55].map((h, i) => (
-                                                <div key={i} className="w-full h-full bg-slate-100 rounded-t-lg relative group overflow-hidden">
-                                                    <div 
-                                                        className="absolute bottom-0 left-0 right-0 bg-blue-500 rounded-t-lg transition-all duration-1000 group-hover:bg-blue-600"
-                                                        style={{ height: `${h}%` }}
-                                                    ></div>
-                                                    {/* Tooltip */}
-                                                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-                                                        ₹{(h * 100)}
-                                                    </div>
-                                                </div>
-                                            ))}
+                                    <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-col">
+                                        <div className="flex justify-between items-start mb-6">
+                                            <div>
+                                                <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                                                    <Wallet size={18} className="text-emerald-600" />
+                                                    Financial Status
+                                                </h3>
+                                                <p className="text-xs text-slate-500 mt-1">Payment tracking by case</p>
+                                            </div>
+                                            <div className="text-right">
+                                                 <p className="text-xs text-slate-400 font-medium uppercase">Total Due</p>
+                                                 <p className="text-lg font-bold text-amber-500">₹{(stats.totalDue).toLocaleString()}</p>
+                                            </div>
                                         </div>
-                                        <div className="flex justify-between mt-2 text-[10px] text-slate-400 font-medium uppercase">
-                                            <span>Jan</span><span>Dec</span>
+                                        
+                                        <div className="flex-1 min-h-[200px] w-full">
+                                            {financialData.length > 0 ? (
+                                                <ResponsiveContainer width="100%" height="100%">
+                                                    <BarChart data={financialData} layout="vertical" margin={{ top: 0, right: 30, left: 40, bottom: 0 }} barSize={20}>
+                                                        <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
+                                                        <XAxis type="number" hide />
+                                                        <YAxis dataKey="name" type="category" tick={{fontSize: 10, fill: '#64748b'}} width={80} />
+                                                        <RechartsTooltip 
+                                                            cursor={{fill: '#f8fafc'}}
+                                                            contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                                                        />
+                                                        <Bar dataKey="paid" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} name="Paid" />
+                                                        <Bar dataKey="due" stackId="a" fill="#f59e0b" radius={[0, 4, 4, 0]} name="Due" />
+                                                    </BarChart>
+                                                </ResponsiveContainer>
+                                            ): (
+                                                <div className="h-full flex items-center justify-center text-slate-400 text-sm italic">
+                                                    No financial data available.
+                                                </div>
+                                            )}
+                                        </div>
+                                        
+                                        <div className="mt-4 flex gap-4 text-xs font-medium text-slate-500 justify-center">
+                                            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-emerald-500 rounded-sm"></div> Paid</div>
+                                            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-amber-500 rounded-sm"></div> Due</div>
                                         </div>
                                     </div>
 
                                     <div className="space-y-6">
-                                        <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-6 text-white shadow-lg">
-                                            <h3 className="font-bold mb-4 flex items-center gap-2">
-                                                <Clock size={20} className="text-amber-400" />
+                                        <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-6 text-white shadow-xl ring-1 ring-white/10 relative overflow-hidden group">
+                                            <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:opacity-20 transition-opacity">
+                                                <Calendar size={120} />
+                                            </div>
+                                            
+                                            <h3 className="font-bold mb-6 flex items-center gap-2 relative z-10">
+                                                <Clock size={20} className="text-blue-400" />
                                                 Next Appointment
                                             </h3>
-                                            {stats.upcomingAppointments > 0 ? (
-                                                <div className="bg-white/10 rounded-xl p-4 backdrop-blur-sm border border-white/10">
-                                                    <div className="flex items-center gap-4">
-                                                        <div className="text-center">
-                                                            <div className="text-xs uppercase opacity-70">FEB</div>
-                                                            <div className="text-2xl font-bold">12</div>
+                                            
+                                            {stats.nextAppointment ? (
+                                                <div 
+                                                    onClick={() => navigate(`/appointments/${stats.nextAppointment.id}`)}
+                                                    className="bg-white/10 rounded-xl p-5 backdrop-blur-md border border-white/10 relative z-10 cursor-pointer hover:bg-white/20 transition-colors"
+                                                >
+                                                    <div className="flex items-center gap-5">
+                                                        <div className="text-center min-w-[60px]">
+                                                            <div className="text-xs font-bold uppercase text-blue-300 mb-1">
+                                                                {new Date(stats.nextAppointment.appointment_date).toLocaleString('default', { month: 'short' })}
+                                                            </div>
+                                                            <div className="text-3xl font-bold leading-none tracking-tight">
+                                                                {new Date(stats.nextAppointment.appointment_date).getDate()}
+                                                            </div>
                                                         </div>
-                                                        <div className="h-8 w-px bg-white/20"></div>
+                                                        <div className="h-10 w-px bg-gradient-to-b from-transparent via-white/20 to-transparent"></div>
                                                         <div>
-                                                            <div className="font-bold text-lg">10:30 AM</div>
-                                                            <div className="text-sm opacity-80">Extraction - Root Tip</div>
+                                                            <div className="font-bold text-xl mb-0.5">
+                                                                {stats.nextAppointment.start_time}
+                                                            </div>
+                                                            <div className="text-sm text-slate-300 font-medium truncate max-w-[150px]">
+                                                                {stats.nextAppointment.stage}
+                                                            </div>
                                                         </div>
                                                     </div>
+                                                    {stats.nextAppointment.notes && (
+                                                        <div className="mt-4 pt-3 border-t border-white/10 text-xs text-slate-400 italic">
+                                                            "{stats.nextAppointment.notes}"
+                                                        </div>
+                                                    )}
                                                 </div>
                                             ) : (
-                                                <div className="text-slate-400 italic">No upcoming appointments.</div>
+                                                <div className="bg-white/5 rounded-xl p-8 text-center border border-white/5 relative z-10">
+                                                    <p className="text-slate-400 italic mb-2">No upcoming visits</p>
+                                                    <p className="text-xs text-slate-500">Schedule a new appointment to stay on track.</p>
+                                                </div>
                                             )}
                                             
-                                            <button className="w-full mt-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-sm transition-colors shadow-lg shadow-blue-900/50">
-                                                Schedule Appointment
+                                            <button 
+                                                onClick={() => setIsCreateOpen(true)}
+                                                className="w-full mt-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-blue-900/50 relative z-10 flex items-center justify-center gap-2"
+                                            >
+                                                <Plus size={16} /> Schedule Visit
                                             </button>
                                         </div>
                                     </div>
@@ -295,16 +624,16 @@ const PatientProfilePage = () => {
                                         </h3>
                                         <div className="space-y-6 relative before:absolute before:left-[19px] before:top-2 before:bottom-0 before:w-0.5 before:bg-slate-100">
                                             {appointments.slice(0, 5).map((apt, i) => (
-                                                <div key={apt.id} className="relative pl-12">
+                                                <div key={apt.id} className="relative pl-12 group cursor-pointer" onClick={() => navigate(`/appointments/${apt.id}`)}>
                                                     <div className={`
-                                                        absolute left-0 top-1 w-10 h-10 rounded-full border-4 border-white flex items-center justify-center z-10
+                                                        absolute left-0 top-1 w-10 h-10 rounded-full border-4 border-white flex items-center justify-center z-10 group-hover:scale-110 transition-transform
                                                         ${apt.status === 'Completed' ? 'bg-emerald-100 text-emerald-600' : 'bg-blue-100 text-blue-600'}
                                                     `}>
                                                         {apt.status === 'Completed' ? <CheckCircle size={16} /> : <Calendar size={16} />}
                                                     </div>
-                                                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 group-hover:shadow-md group-hover:bg-white transition-all">
                                                         <div className="flex justify-between items-start mb-1">
-                                                            <span className="font-bold text-slate-800 text-sm">{apt.case_type} - {apt.stage}</span>
+                                                            <span className="font-bold text-slate-800 text-sm group-hover:text-blue-600 transition-colors">{apt.case_type} - {apt.stage}</span>
                                                             <span className="text-xs text-slate-400">{new Date(apt.appointment_date).toLocaleDateString()}</span>
                                                         </div>
                                                         <p className="text-sm text-slate-600 mb-2">{apt.notes || 'No notes recorded.'}</p>
@@ -397,12 +726,17 @@ const PatientProfilePage = () => {
                                                 <th className="px-4 py-3">Case</th>
                                                 <th className="px-4 py-3">Stage</th>
                                                 <th className="px-4 py-3">Status</th>
+                                                <th className="px-4 py-3">Payment</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100">
                                             {appointments.map(apt => (
-                                                <tr key={apt.id} className="hover:bg-slate-50">
-                                                    <td className="px-4 py-3 font-medium text-slate-900">{new Date(apt.appointment_date).toLocaleDateString()}</td>
+                                                <tr 
+                                                    key={apt.id} 
+                                                    onClick={() => navigate(`/appointments/${apt.id}`)}
+                                                    className="hover:bg-slate-50 cursor-pointer group"
+                                                >
+                                                    <td className="px-4 py-3 font-medium text-slate-900 group-hover:text-blue-600 transition-colors">{new Date(apt.appointment_date).toLocaleDateString()}</td>
                                                     <td className="px-4 py-3 text-slate-600">{apt.start_time}</td>
                                                     <td className="px-4 py-3 text-slate-600">{apt.case_code}</td>
                                                     <td className="px-4 py-3 text-slate-600">{apt.stage}</td>
@@ -412,6 +746,18 @@ const PatientProfilePage = () => {
                                                         }`}>
                                                             {apt.status}
                                                         </span>
+                                                    </td>
+                                                    <td className="px-4 py-3">
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <span className="text-xs font-bold text-slate-900">₹{parseInt(apt.cost || 0).toLocaleString()}</span>
+                                                            <span className={`text-[10px] uppercase font-bold ${
+                                                                (apt.payment_status || 'Unpaid').toLowerCase() === 'paid' ? 'text-emerald-600' :
+                                                                (apt.payment_status || 'Unpaid').toLowerCase() === 'pending' ? 'text-amber-600' :
+                                                                'text-red-500'
+                                                            }`}>
+                                                                {apt.payment_status || 'Unpaid'}
+                                                            </span>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             ))}
@@ -424,6 +770,8 @@ const PatientProfilePage = () => {
                 </div>
 
             </div>
+            {isCreateOpen && renderCreateModal()}
+
         </div>
     );
 };
